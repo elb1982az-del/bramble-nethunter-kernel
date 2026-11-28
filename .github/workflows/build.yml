@@ -12,6 +12,19 @@ jobs:
   build:
     name: build (Pixel 4a 5G / bramble)
     runs-on: ubuntu-22.04
+    env:
+      ARCH: arm64
+      CC: clang-12
+      LD: ld.lld-12
+      AR: llvm-ar-12
+      NM: llvm-nm-12
+      OBJCOPY: llvm-objcopy-12
+      OBJDUMP: llvm-objdump-12
+      STRIP: llvm-strip-12
+      CLANG_TRIPLE: aarch64-linux-gnu-
+      CROSS_COMPILE: aarch64-linux-gnu-
+      HOSTCC: gcc
+      HOSTCXX: g++
     steps:
       - uses: actions/checkout@v4
 
@@ -36,7 +49,7 @@ jobs:
           cd kernel
           cp "$GITHUB_WORKSPACE/running.config" .config
           cat "$GITHUB_WORKSPACE/nethunter.fragment" >> .config
-          make ARCH=arm64 olddefconfig
+          make olddefconfig
           ./scripts/config --enable MAC80211
           ./scripts/config --enable MAC80211_MESH
           ./scripts/config --enable CFG80211
@@ -49,7 +62,9 @@ jobs:
           ./scripts/config --enable ATH9K_HTC
           ./scripts/config --enable USB_CONFIGFS_F_HID
           ./scripts/config --enable USB_CONFIGFS_F_MASS_STORAGE
-          make ARCH=arm64 olddefconfig
+          make olddefconfig
+          echo "--- toolchain detected by kconfig ---"
+          grep -E "^CONFIG_(CC_IS_CLANG|CLANG_VERSION|CC_IS_GCC)=" .config || true
           echo "--- required options ---"
           grep -E "^CONFIG_(MAC80211|RT2800USB|RT2X00|CFG80211|USB_CONFIGFS_F_HID|USB_CONFIGFS_F_MASS_STORAGE)=" .config
 
@@ -60,17 +75,7 @@ jobs:
       - name: Build Image
         run: |
           cd kernel
-          make ARCH=arm64 \
-            CC=clang-12 \
-            LD=ld.lld-12 \
-            AR=llvm-ar-12 \
-            NM=llvm-nm-12 \
-            OBJCOPY=llvm-objcopy-12 \
-            OBJDUMP=llvm-objdump-12 \
-            STRIP=llvm-strip-12 \
-            CLANG_TRIPLE=aarch64-linux-gnu- \
-            CROSS_COMPILE=aarch64-linux-gnu- \
-            -j"$(nproc)" Image
+          make -j"$(nproc)" Image
           echo "--- kernel.release ---"
           cat include/config/kernel.release
           ls -lh arch/arm64/boot/Image
