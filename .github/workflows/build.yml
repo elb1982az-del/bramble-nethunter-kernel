@@ -1,0 +1,110 @@
+name: bramble-nethunter-kernel
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: build (Pixel 4a 5G / bramble)
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            bc bison flex libssl-dev libelf-dev lz4 zstd cpio kmod rsync \
+            gcc-aarch64-linux-gnu binutils-aarch64-linux-gnu \
+            clang-12 lld-12 llvm-12 zip unzip python3
+
+      - name: Clone exact stock kernel source
+        run: |
+          git clone --depth 1 -b android-msm-redbull-4.19-android14 \
+            https://android.googlesource.com/kernel/msm kernel
+          cd kernel
+          echo "HEAD: $(git rev-parse HEAD)"
+          git log -1 --oneline
+
+      - name: Configure (stock config + NetHunter fragment)
+        run: |
+          cd kernel
+          cp "$GITHUB_WORKSPACE/running.config" .config
+          cat "$GITHUB_WORKSPACE/nethunter.fragment" >> .config
+          make ARCH=arm64 olddefconfig
+          ./scripts/config --enable MAC80211
+          ./scripts/config --enable MAC80211_MESH
+          ./scripts/config --enable CFG80211
+          ./scripts/config --enable CFG80211_WEXT
+          ./scripts/config --enable RT2X00
+          ./scripts/config --enable RT2800USB
+          ./scripts/config --enable RT2800USB_RT53XX
+          ./scripts/config --enable RT2800USB_RT55XX
+          ./scripts/config --enable RT2800USB_UNKNOWN
+          ./scripts/config --enable ATH9K_HTC
+          ./scripts/config --enable USB_CONFIGFS_F_HID
+          ./scripts/config --enable USB_CONFIGFS_F_MASS_STORAGE
+          make ARCH=arm64 olddefconfig
+          echo "--- required options ---"
+          grep -E "^CONFIG_(MAC80211|RT2800USB|RT2X00|CFG80211|USB_CONFIGFS_F_HID|USB_CONFIGFS_F_MASS_STORAGE)=" .config
+
+      - name: Pin exact stock version string (vendor module ABI)
+        run: |
+          echo "-g7b0944645172-ab10812814" > kernel/.scmversion
+
+      - name: Build Image
+        run: |
+          cd kernel
+          make ARCH=arm64 \
+            CC=clang-12 \
+            LD=ld.lld-12 \
+            AR=llvm-ar-12 \
+            NM=llvm-nm-12 \
+            OBJCOPY=llvm-objcopy-12 \
+            OBJDUMP=llvm-objdump-12 \
+            STRIP=llvm-strip-12 \
+            CLANG_TRIPLE=aarch64-linux-gnu- \
+            CROSS_COMPILE=aarch64-linux-gnu- \
+            -j"$(nproc)" Image
+          echo "--- kernel.release ---"
+          cat include/config/kernel.release
+          ls -lh arch/arm64/boot/Image
+
+      - name: Package AnyKernel3
+        run: |
+          git clone --depth 1 https://github.com/osm0sis/AnyKernel3 ak3
+          cp kernel/arch/arm64/boot/Image ak3/Image
+          cp "$GITHUB_WORKSPACE/anykernel.sh" ak3/anykernel.sh
+          rm -rf ak3/.git ak3/README.md
+          cd ak3
+          zip -r9 "$GITHUB_WORKSPACE/AnyKernel3-bramble-nethunter.zip" .
+          cd ..
+          ls -lh AnyKernel3-bramble-nethunter.zip
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: bramble-nethunter-kernel
+          path: |
+            AnyKernel3-bramble-nethunter.zip
+            kernel/arch/arm64/boot/Image
+          if-no-files-found: error
+
+      - name: Publish rolling release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view kernel-latest >/dev/null 2>&1 || \
+            gh release create kernel-latest \
+              --title "Bramble NetHunter kernel (rolling)" \
+              --notes "Latest CI build: stock 4.19.278 redbull base + MAC80211 + RT5370 (rt2800usb). Flash the AnyKernel3 zip with a kernel manager." \
+              --prerelease
+          gh release upload kernel-latest \
+            AnyKernel3-bramble-nethunter.zip \
+            kernel/arch/arm64/boot/Image \
+            --clobber
