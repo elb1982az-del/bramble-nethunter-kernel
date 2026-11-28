@@ -62,6 +62,7 @@ jobs:
           ./scripts/config --enable ATH9K_HTC
           ./scripts/config --enable USB_CONFIGFS_F_HID
           ./scripts/config --enable USB_CONFIGFS_F_MASS_STORAGE
+          ./scripts/config --disable TRIM_UNUSED_KSYMS
           make olddefconfig
           echo "--- toolchain detected by kconfig ---"
           grep -E "^CONFIG_(CC_IS_CLANG|CLANG_VERSION|CC_IS_GCC)=" .config || true

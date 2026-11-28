@@ -47,5 +47,9 @@ CONFIG_BT_HCIUART_BCSP=y
 CONFIG_BT_HCIUART_3WIRE=y
 CONFIG_BT_HCIBTUSB=y
 
+# ---- Android internal ABI whitelist is not shipped in public source ----
+# Keeping all exported symbols is a superset; vendor modules still resolve.
+# CONFIG_TRIM_UNUSED_KSYMS is not set
+
 # ---- faster build, smaller image (does not affect vermagic) ----
 # CONFIG_DEBUG_INFO is not set
